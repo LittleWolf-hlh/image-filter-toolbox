@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>影像濾鏡工具箱 Image Filter Toolbox</title>
+  <meta name="description" content="在瀏覽器中用 OpenCV.js 即時體驗灰階、模糊、邊緣偵測、二值化、HSV 色彩分割等影像處理功能。">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <h1>影像濾鏡工具箱</h1>
+      <p class="subtitle">Image Filter Toolbox — 上傳一張圖片，立刻在瀏覽器裡體驗 OpenCV.js 影像處理：灰階、模糊、邊緣偵測、二值化、HSV 色彩分割與亮度／對比調整。</p>
+      <p id="cvStatus" class="status status-loading" role="status" aria-live="polite">OpenCV.js 載入中，請稍候…</p>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <section class="panel controls" aria-label="操作區">
+      <h2>1. 選擇圖片</h2>
+      <div class="row">
+        <label class="btn btn-primary" for="fileInput">上傳圖片</label>
+        <input id="fileInput" type="file" accept="image/*" hidden>
+        <button id="sampleBtn" class="btn" type="button">使用範例圖</button>
+      </div>
+      <p class="hint">支援 JPG、PNG、WebP 等常見圖片格式；過大的圖片會自動縮放至長邊 1000px 以內，避免瀏覽器當掉。圖片只在本機瀏覽器處理，不會上傳到伺服器。</p>
+
+      <h2>2. 選擇濾鏡</h2>
+      <div id="filterButtons" class="filter-grid" role="group" aria-label="濾鏡選擇"></div>
+
+      <h2>3. 調整參數</h2>
+      <div id="paramPanel" class="param-panel"></div>
+      <div class="row">
+        <button id="resetParamsBtn" class="btn btn-ghost" type="button">重設參數</button>
+      </div>
+
+      <h2>4. 下載結果</h2>
+      <button id="downloadBtn" class="btn btn-primary" type="button">下載處理結果 PNG</button>
+
+      <p id="message" class="message" role="alert" aria-live="polite"></p>
+    </section>
+
+    <section class="panel preview" aria-label="預覽區">
+      <div class="canvas-box">
+        <h2>處理前</h2>
+        <div class="canvas-frame">
+          <canvas id="srcCanvas" width="640" height="480"></canvas>
+          <p id="srcPlaceholder" class="placeholder">尚未選擇圖片<br>請上傳圖片，或點「使用範例圖」</p>
+        </div>
+      </div>
+      <div class="canvas-box">
+        <h2>處理後 <span id="resultLabel" class="result-label"></span></h2>
+        <div class="canvas-frame">
+          <canvas id="resultCanvas" width="640" height="480"></canvas>
+          <p id="resultPlaceholder" class="placeholder">處理結果會顯示在這裡</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <p>影像處理課程期末作業 · 使用 HTML / CSS / JavaScript + OpenCV.js（WebAssembly）· 所有運算皆在使用者瀏覽器中完成</p>
+  </footer>
+
+  <script src="app.js"></script>
+  <script async src="https://docs.opencv.org/4.x/opencv.js" onload="onOpenCvScriptLoaded()" onerror="onOpenCvScriptError()"></script>
+</body>
+</html>
