@@ -5,9 +5,9 @@
 | 項目 | 內容 |
 |---|---|
 | 作品名稱 | 影像濾鏡工具箱（Image Filter Toolbox） |
-| 課程名稱 | 待填 |
-| 授課教師 | 待填 |
-| 姓名／學號 | 待填（分組請列出全體組員與分工：待填） |
+| 課程名稱 | 數位影像處理 |
+| 授課教師 | 龔志銘 |
+| 姓名／學號 | 黃林浩／C113151106 |
 | 程式執行 URL | https://littlewolf-hlh.github.io/image-filter-toolbox/ |
 | GitHub repository | https://github.com/LittleWolf-hlh/image-filter-toolbox |
 | 介紹影片連結 | 待填（部署後錄製線上版本，上傳 YouTube 不公開或其他平台） |
