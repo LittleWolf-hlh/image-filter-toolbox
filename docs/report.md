@@ -8,8 +8,8 @@
 | 課程名稱 | 待填 |
 | 授課教師 | 待填 |
 | 姓名／學號 | 待填（分組請列出全體組員與分工：待填） |
-| 程式執行 URL | 待填（部署至 GitHub Pages 後填入，格式：https://<帳號>.github.io/image-filter-toolbox/） |
-| GitHub repository | 待填（格式：https://github.com/<帳號>/image-filter-toolbox） |
+| 程式執行 URL | https://littlewolf-hlh.github.io/image-filter-toolbox/ |
+| GitHub repository | https://github.com/LittleWolf-hlh/image-filter-toolbox |
 | 介紹影片連結 | 待填（部署後錄製線上版本，上傳 YouTube 不公開或其他平台） |
 | 技術路線 | 路線 A：GitHub Pages + OpenCV.js |
 
@@ -118,7 +118,7 @@ Canny 是經典的邊緣偵測演算法，流程分為四步：(1) 高斯模糊�
 
 第四個困難是大圖片的效能。手機照片動輒 4000px 以上，直接處理會讓滑桿操作嚴重延遲。解法是載入時把長邊縮放至 1000px 以內，並在訊息中告知使用者已自動縮放，兼顧流暢度與透明度。
 
-第五個困難是部署觀念的釐清：把程式上傳到 GitHub 不等於能執行，必須再開啟 GitHub Pages，且 `index.html` 須在根目錄、檔名全小寫、路徑使用相對路徑。本專案自始即依此結構組織檔案，降低部署失敗的機率；正式部署與無痕視窗驗證將於繳交前完成（待填）。
+第五個困難是部署觀念的釐清：把程式上傳到 GitHub 不等於能執行，必須再開啟 GitHub Pages，且 `index.html` 須在根目錄、檔名全小寫、路徑使用相對路徑。本專案自始即依此結構組織檔案，降低部署失敗的機率；本專案已實際部署至 GitHub Pages 並完成線上驗證：OpenCV.js 可正常載入，8 種濾鏡（灰階、高斯模糊、Canny 邊緣偵測、二值化、HSV 色彩分割、亮度／對比、銳化、直方圖等化）皆可操作，參數滑桿即時更新正常。部署後測試曾發現 HSV 色彩分割失敗，原因是 OpenCV.js 的 `cv.inRange` 需要 Mat 形式的上下限、不能直接傳入 Scalar；修正為建立上下限 Mat 後重新部署，並加上版本參數避免瀏覽器快取舊版程式，重新測試確認 HSV 可正確保留指定色相範圍、滑桿調整即時更新，且處理成功後會清除先前的錯誤訊息。
 
 ## 7. 心得與未來改進
 
