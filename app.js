@@ -155,15 +155,20 @@ function applyFilter(src, filterId, p) {
         cv.cvtColor(tmp, tmp2, cv.COLOR_RGB2HSV);
         const mask = new cv.Mat();
         const kernel = cv.Mat.ones(5, 5, cv.CV_8U);
+        // OpenCV.js 的 inRange 需要 Mat 形式的上下限（不能直接傳 Scalar）
+        const lower = new cv.Mat(tmp2.rows, tmp2.cols, tmp2.type(),
+          [Math.min(p.hMin, p.hMax), p.sMin, p.vMin, 0]);
+        const upper = new cv.Mat(tmp2.rows, tmp2.cols, tmp2.type(),
+          [Math.max(p.hMin, p.hMax), 255, 255, 255]);
         try {
-          const lower = new cv.Scalar(Math.min(p.hMin, p.hMax), p.sMin, p.vMin, 0);
-          const upper = new cv.Scalar(Math.max(p.hMin, p.hMax), 255, 255, 255);
           cv.inRange(tmp2, lower, upper, mask);
           cv.morphologyEx(mask, mask, cv.MORPH_OPEN, kernel);
           cv.bitwise_and(tmp, tmp, dst, mask); // 只保留符合顏色的區域，其餘變黑
         } finally {
           mask.delete();
           kernel.delete();
+          lower.delete();
+          upper.delete();
         }
         break;
       }
@@ -211,6 +216,7 @@ function processImage() {
     els.resultPlaceholder.classList.add('hidden');
     els.resultLabel.textContent = '— ' + filter.name;
     state.hasResult = true;
+    showMessage(''); // 處理成功就清掉之前的錯誤訊息
   } catch (err) {
     console.error(err);
     showMessage('處理失敗：' + err.message + '，請換一張圖片或調整參數再試。', 'error');
