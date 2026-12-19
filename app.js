@@ -7,7 +7,7 @@ const MAX_SIDE = 1000;          // 圖片長邊上限，避免大圖讓瀏覽器
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 const FILTERS = [
-  { id: 'grayscale', name: '灰階', params: [] },
+  { id: 'grayscale', name: '灰階', desc: '把彩色去掉，只留下明暗。', params: [] },
   { id: 'blur', name: '高斯模糊', params: [
     { key: 'ksize', label: '模糊程度（核心大小）', min: 3, max: 31, step: 2, value: 9 },
   ] },
@@ -31,7 +31,7 @@ const FILTERS = [
   { id: 'sharpen', name: '銳化', params: [
     { key: 'amount', label: '銳化強度（%）', min: 0, max: 200, step: 5, value: 80 },
   ] },
-  { id: 'equalize', name: '直方圖等化', params: [] },
+  { id: 'equalize', name: '直方圖等化', desc: '拉開明暗分布，讓對比更明顯。', params: [] },
 ];
 
 const state = {
@@ -40,6 +40,15 @@ const state = {
   hasResult: false,
   filterId: 'grayscale',
   params: {}, // filterId -> { key: value }
+  // 期中整合功能狀態
+  colorMode: 'rgb',
+  kernelPreset: 'sharpen',
+  kernel: [0, -1, 0, -1, 5, -1, 0, -1, 0],
+  normalizeKernel: false,
+  faceScore: 50,
+  faceModelState: 'idle', // idle | loading | ready | error
+  faceHasResult: false,
+  processToken: 0,
 };
 FILTERS.forEach((f) => {
   state.params[f.id] = {};
@@ -69,7 +78,7 @@ function onOpenCvScriptLoaded() {
       clearInterval(cvPollTimer);
       state.cvReady = true;
       setStatus('OpenCV.js 已載入，可以開始操作', 'ready');
-      if (state.hasImage) processImage();
+      if (state.hasImage) processAll();
     } else if (cvWaitedMs > 30000) {
       clearInterval(cvPollTimer);
       setStatus('OpenCV.js 載入逾時，請檢查網路後重新整理頁面', 'error');
@@ -93,10 +102,15 @@ function drawImageToSource(img, label) {
   els.srcCanvas.height = h;
   els.srcCanvas.getContext('2d').drawImage(img, 0, 0, w, h);
   els.srcPlaceholder.classList.add('hidden');
+  els.filterSrcCanvas.width = w;
+  els.filterSrcCanvas.height = h;
+  els.filterSrcCanvas.getContext('2d').drawImage(img, 0, 0, w, h);
+  els.filterSrcPlaceholder.classList.add('hidden');
   state.hasImage = true;
+  invalidateFace(); // 換圖後舊偵測結果作廢，避免誤導
   const resized = scale < 1 ? '（已自動縮放至 ' + w + '×' + h + '）' : '';
-  showMessage('已載入' + label + resized + '，選擇濾鏡或調整參數即可即時預覽。', 'ok');
-  processImage();
+  showMessage('已載入' + label + resized + '，四個模組已更新；人臉偵測請點「開始偵測人臉」。', 'ok');
+  processAll();
 }
 
 function loadFromFile(file) {
@@ -200,28 +214,62 @@ function applyFilter(src, filterId, p) {
   }
 }
 
-function processImage() {
+function processAll() {
+  // 換圖或 OpenCV 載入完成時，四個模組共用同一張圖一次更新（人臉需手動偵測）
   if (!state.hasImage) return;
   if (!state.cvReady) {
     showMessage('OpenCV.js 還在載入中，載入完成後會自動處理這張圖。', 'error');
     return;
   }
-  const filter = FILTERS.find((f) => f.id === state.filterId);
+  state.processToken++;
   let src = null;
-  let dst = null;
   try {
     src = cv.imread(els.srcCanvas);
-    dst = applyFilter(src, state.filterId, state.params[state.filterId]);
-    cv.imshow(els.resultCanvas, dst);
-    els.resultPlaceholder.classList.add('hidden');
-    els.resultLabel.textContent = '— ' + filter.name;
-    state.hasResult = true;
-    showMessage(''); // 處理成功就清掉之前的錯誤訊息
+    processFilter(src);
+    processColorSpace(src);
+    processConvolution(src);
+    showMessage('四個模組已更新；人臉偵測請點「開始偵測人臉」。', 'ok');
   } catch (err) {
     console.error(err);
     showMessage('處理失敗：' + err.message + '，請換一張圖片或調整參數再試。', 'error');
   } finally {
     if (src) src.delete();
+  }
+}
+
+function withSource(fn) {
+  if (!state.hasImage) {
+    showMessage('尚未選擇圖片：請先上傳圖片，或點「使用範例圖」。', 'error');
+    return;
+  }
+  if (!state.cvReady) {
+    showMessage('OpenCV.js 還在載入中，請稍候再試。', 'error');
+    return;
+  }
+  let src = null;
+  try {
+    src = cv.imread(els.srcCanvas);
+    fn(src);
+    showMessage('');
+  } catch (err) {
+    console.error(err);
+    showMessage('處理失敗：' + err.message + '，請換一張圖片或調整參數再試。', 'error');
+  } finally {
+    if (src) src.delete();
+  }
+}
+
+function processFilter(src) {
+  const filter = FILTERS.find((f) => f.id === state.filterId);
+  let dst = null;
+  try {
+    dst = applyFilter(src, state.filterId, state.params[state.filterId]);
+    cv.imshow(els.convCanvas, dst);
+    els.convPlaceholder.classList.add('hidden');
+    els.resultPlaceholder.classList.add('hidden');
+    els.resultLabel.textContent = '— ' + filter.name;
+    state.hasResult = true;
+  } finally {
     if (dst) dst.delete();
   }
 }
@@ -241,7 +289,7 @@ function buildFilterButtons() {
       state.filterId = f.id;
       buildFilterButtons();
       buildParamPanel();
-      processImage();
+      withSource(processFilter);
     });
     els.filterButtons.appendChild(btn);
   });
@@ -250,6 +298,12 @@ function buildFilterButtons() {
 function buildParamPanel() {
   const filter = FILTERS.find((f) => f.id === state.filterId);
   els.paramPanel.innerHTML = '';
+  if (filter.desc) {
+    const d = document.createElement('p');
+    d.className = 'feature-desc';
+    d.textContent = filter.desc;
+    els.paramPanel.appendChild(d);
+  }
   if (filter.params.length === 0) {
     const p = document.createElement('p');
     p.className = 'param-empty';
@@ -278,7 +332,7 @@ function buildParamPanel() {
     input.addEventListener('input', () => {
       state.params[filter.id][param.key] = Number(input.value);
       value.textContent = input.value;
-      processImage(); // 滑桿調整即時更新
+      withSource(processFilter); // 滑桿調整即時更新
     });
     wrap.appendChild(label);
     wrap.appendChild(input);
@@ -312,13 +366,342 @@ function downloadResult() {
   }, 'image/png');
 }
 
+/* ---------- 期中專題整合功能 ---------- */
+const KERNEL_PRESETS = {
+  custom:    { name: '手動自訂矩陣', values: null, normalize: false },
+  sharpen:   { name: '拉普拉斯銳化 (Sharpen)', values: [0,-1,0,-1,5,-1,0,-1,0], normalize: false },
+  gaussian:  { name: '高斯平滑 (Gaussian Blur)', values: [1,2,1,2,4,2,1,2,1], normalize: true },
+  edge:      { name: '邊緣檢測 (Edge Detection)', values: [-1,-1,-1,-1,8,-1,-1,-1,-1], normalize: false },
+  emboss:    { name: '浮雕效果 (Emboss)', values: [-2,-1,0,-1,1,1,0,1,2], normalize: false },
+  identity:  { name: '單位核（不改變影像）', values: [0,0,0,0,1,0,0,0,0], normalize: false },
+};
+
+function colorCell(title) {
+  const cell = document.createElement('div');
+  cell.className = 'extra-cell';
+  const h = document.createElement('h3');
+  h.textContent = title;
+  const canvas = document.createElement('canvas');
+  cell.appendChild(h);
+  cell.appendChild(canvas);
+  els.colorGrid.appendChild(cell);
+  return canvas;
+}
+
+function drawHistogram(canvas, hist, color) {
+  canvas.width = 512; canvas.height = 220;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 512, 220);
+  const max = Math.max.apply(null, hist) || 1;
+  ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let i = 0; i < 256; i++) {
+    const x = i * 2, y = 205 - (hist[i] / max) * 190;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#64748b'; ctx.font = '20px sans-serif';
+  ctx.fillText('0', 4, 218); ctx.fillText('255', 470, 218);
+}
+
+function channelHistogram(mat) {
+  const hist = new Array(256).fill(0);
+  const data = mat.data;
+  for (let i = 0; i < data.length; i++) hist[data[i]]++;
+  return hist;
+}
+
+/* 色彩空間與動態直方圖（期中：RGB 獨立通道 / YUV） */
+function processColorSpace(src) {
+  const rgb = new cv.Mat();
+  const converted = new cv.Mat();
+  const channels = new cv.MatVector();
+  const mats = [];
+  try {
+    cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB);
+    const isYuv = state.colorMode === 'yuv';
+    if (isYuv) cv.cvtColor(rgb, converted, cv.COLOR_RGB2YUV);
+    else rgb.copyTo(converted);
+    cv.split(converted, channels);
+    const names = isYuv ? ['Y 亮度', 'U 色度', 'V 色度'] : ['R 紅色通道', 'G 綠色通道', 'B 藍色通道'];
+    const colors = isYuv ? ['#334155', '#2563eb', '#dc2626'] : ['#dc2626', '#16a34a', '#2563eb'];
+    els.colorGrid.innerHTML = '';
+    els.colorInfo.textContent = (isYuv ? 'YUV' : 'RGB') + '：' +
+      (isYuv ? 'Y 是亮度、U/V 是色度；下方為各分量影像與其直方圖。'
+             : '把影像拆成紅、綠、藍三個通道；下方為各通道影像與其直方圖。');
+    const channelCanvases = [];
+    for (let i = 0; i < 3; i++) {
+      const ch = channels.get(i); mats.push(ch);
+      let display;
+      if (isYuv) {
+        display = ch.clone();
+      } else {
+        const zeros = cv.Mat.zeros(ch.rows, ch.cols, cv.CV_8U); mats.push(zeros);
+        const vec = new cv.MatVector();
+        for (let j = 0; j < 3; j++) vec.push_back(j === i ? ch : zeros);
+        display = new cv.Mat();
+        cv.merge(vec, display);
+        vec.delete();
+      }
+      mats.push(display);
+      const imgCanvas = colorCell(names[i]);
+      cv.imshow(imgCanvas, display);
+      channelCanvases.push(imgCanvas);
+      const histCanvas = colorCell(names[i] + ' 直方圖');
+      drawHistogram(histCanvas, channelHistogram(ch), colors[i]);
+    }
+  } finally {
+    rgb.delete(); converted.delete(); channels.delete();
+    mats.forEach((m) => { try { m.delete(); } catch (e) { /* 已釋放 */ } });
+  }
+}
+
+/* 自訂 3×3 卷積與 MSE/PSNR（期中） */
+function processConvolution(src) {
+  const rgb = new cv.Mat();
+  const dst = new cv.Mat();
+  let kernel = null;
+  try {
+    cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB);
+    let values = state.kernel.slice();
+    if (state.normalizeKernel) {
+      const sum = values.reduce((a, b) => a + b, 0);
+      if (sum !== 0) values = values.map((v) => v / sum);
+    }
+    kernel = cv.matFromArray(3, 3, cv.CV_32F, values);
+    cv.filter2D(rgb, dst, -1, kernel);
+    cv.imshow(els.resultCanvas, dst);
+    // MSE / PSNR（與期中程式相同公式）
+    const a = rgb.data, b = dst.data;
+    let se = 0;
+    for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; se += d * d; }
+    const mse = se / a.length;
+    const psnr = mse === 0 ? Infinity : 20 * Math.log10(255 / Math.sqrt(mse));
+    const metric = document.getElementById('psnrMetric');
+    if (metric) {
+      metric.innerHTML = 'MSE：<strong>' + mse.toFixed(2) + '</strong>　PSNR：<strong>' +
+        (psnr === Infinity ? '∞ dB（完全無失真）' : psnr.toFixed(2) + ' dB') + '</strong>';
+    }
+  } finally {
+    rgb.delete(); dst.delete();
+    if (kernel) kernel.delete();
+  }
+}
+
+/* AI 人臉偵測：OpenCV YuNet ONNX（期中）
+   模型來源：Hugging Face opencv/face_detection_yunet（face_detection_yunet_2023mar.onnx） */
+let faceModelPromise = null;
+function ensureFaceModel() {
+  if (state.faceModelState === 'ready') return Promise.resolve();
+  if (faceModelPromise) return faceModelPromise;
+  state.faceModelState = 'loading';
+  const modelUrls = [
+    'assets/face_detection_yunet_2023mar.onnx',
+    'https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx',
+  ];
+  const fetchModel = (i) => fetch(modelUrls[i]).then((r) => {
+    if (!r.ok) throw new Error('模型檔下載失敗（HTTP ' + r.status + '）');
+    return r.arrayBuffer();
+  }).catch((err) => {
+    if (i + 1 < modelUrls.length) return fetchModel(i + 1);
+    throw err;
+  });
+  faceModelPromise = fetchModel(0)
+    .then((buf) => {
+      try {
+        cv.FS_createDataFile('/', 'yunet.onnx', new Uint8Array(buf), true, false, false);
+      } catch (e) { /* 檔案已存在時忽略 */ }
+      state.faceModelState = 'ready';
+    })
+    .catch((err) => {
+      state.faceModelState = 'error';
+      faceModelPromise = null;
+      throw err;
+    });
+  return faceModelPromise;
+}
+
+function invalidateFace() {
+  state.faceHasResult = false;
+  state.processToken++;
+  if (els.faceList) els.faceList.innerHTML = '';
+  if (els.faceInfo) els.faceInfo.textContent = '圖片已更換，請點「開始偵測人臉」重新偵測。';
+  if (els.facePlaceholder) els.facePlaceholder.classList.remove('hidden');
+  if (els.faceCanvas) {
+    const ctx = els.faceCanvas.getContext('2d');
+    ctx.clearRect(0, 0, els.faceCanvas.width, els.faceCanvas.height);
+  }
+}
+
+async function processFace() {
+  if (!state.hasImage) {
+    showMessage('尚未選擇圖片：請先上傳圖片，或點「使用範例圖」。', 'error');
+    return;
+  }
+  if (!state.cvReady) {
+    showMessage('OpenCV.js 還在載入中，請稍候再偵測。', 'error');
+    return;
+  }
+  const token = ++state.processToken;
+  els.faceDetectBtn.disabled = true;
+  els.faceInfo.textContent = 'YuNet 模型載入中，請稍候…';
+  let src = null;
+  const rgb = new cv.Mat();
+  try {
+    src = cv.imread(els.srcCanvas);
+    cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB);
+    try {
+      await ensureFaceModel();
+    } catch (err) {
+      if (token !== state.processToken) return;
+      cv.imshow(els.faceCanvas, rgb);
+      els.facePlaceholder.classList.add('hidden');
+      els.faceInfo.textContent = '模型載入失敗：' + err.message + '。其他模組不受影響，可繼續使用。';
+      showMessage('人臉偵測模型載入失敗，其他模組仍可正常使用。', 'error');
+      return;
+    }
+    if (token !== state.processToken) return; // 偵測途中換了圖，舊結果作廢
+    const bgr = new cv.Mat();
+    const faces = new cv.Mat();
+    let detector = null;
+    try {
+      cv.cvtColor(rgb, bgr, cv.COLOR_RGB2BGR);
+      detector = new cv.FaceDetectorYN('yunet.onnx', '',
+        new cv.Size(rgb.cols, rgb.rows), state.faceScore / 100, 0.3, 5000);
+      detector.detect(bgr, faces);
+      const thickness = Math.max(2, Math.round(rgb.cols / 200));
+      const results = [];
+      for (let i = 0; i < faces.rows; i++) {
+        const f = faces.data32F.slice(i * 15, i * 15 + 15);
+        const x = Math.max(0, Math.round(f[0])), y = Math.max(0, Math.round(f[1]));
+        const w = Math.round(f[2]), h = Math.round(f[3]);
+        const conf = f[14];
+        cv.rectangle(rgb, new cv.Point(x, y), new cv.Point(x + w, y + h),
+          new cv.Scalar(0, 255, 0, 255), thickness);
+        cv.putText(rgb, 'Face #' + (i + 1) + ': ' + (conf * 100).toFixed(1) + '%',
+          new cv.Point(x, Math.max(y - 8, 18)), cv.FONT_HERSHEY_SIMPLEX, Math.max(0.5, rgb.cols / 600),
+          new cv.Scalar(0, 255, 0, 255), 2);
+        results.push('人臉 #' + (i + 1) + '：置信度 ' + (conf * 100).toFixed(1) +
+          '%，邊界框 (x, y, w, h) = (' + x + ', ' + y + ', ' + w + ', ' + h + ')');
+      }
+      cv.imshow(els.faceCanvas, rgb);
+      els.facePlaceholder.classList.add('hidden');
+      state.faceHasResult = true;
+      els.faceInfo.textContent = faces.rows > 0
+        ? '偵測到 ' + faces.rows + ' 張人臉。'
+        : '未偵測到人臉，可調低置信度門檻再試。';
+      els.faceList.innerHTML = '';
+      results.forEach((t) => {
+        const li = document.createElement('li');
+        li.textContent = t;
+        els.faceList.appendChild(li);
+      });
+    } finally {
+      bgr.delete(); faces.delete();
+      if (detector && detector.delete) detector.delete();
+    }
+  } catch (err) {
+    console.error(err);
+    if (token === state.processToken) {
+      els.faceInfo.textContent = '人臉偵測失敗：' + err.message + '，其他模組仍可正常使用。';
+    }
+  } finally {
+    rgb.delete();
+    if (src) src.delete();
+    els.faceDetectBtn.disabled = false;
+  }
+}
+
+/* 模組二～四控制項（固定顯示在一頁上，不再切換） */
+function buildConvControls() {
+  const panel = els.convControls;
+  panel.innerHTML = '';
+  const wrap = document.createElement('div'); wrap.className = 'param';
+  const label = document.createElement('label');
+  label.innerHTML = '<span>預設濾波核</span>';
+  const select = document.createElement('select');
+  select.id = 'kernelPresetSelect';
+  select.setAttribute('aria-label', '預設濾波核');
+  Object.keys(KERNEL_PRESETS).forEach((key) => {
+    const opt = document.createElement('option');
+    opt.value = key; opt.textContent = KERNEL_PRESETS[key].name;
+    select.appendChild(opt);
+  });
+  select.value = state.kernelPreset;
+  select.addEventListener('change', () => {
+    state.kernelPreset = select.value;
+    const preset = KERNEL_PRESETS[select.value];
+    if (preset.values) {
+      state.kernel = preset.values.slice();
+      state.normalizeKernel = preset.normalize;
+    }
+    buildConvControls();
+    withSource(processConvolution);
+  });
+  wrap.appendChild(label); wrap.appendChild(select); panel.appendChild(wrap);
+
+  const kLabel = document.createElement('p');
+  kLabel.className = 'feature-desc';
+  kLabel.textContent = '3×3 卷積核矩陣（可手動編輯）：';
+  panel.appendChild(kLabel);
+  const grid = document.createElement('div'); grid.className = 'kernel-grid';
+  state.kernel.forEach((v, i) => {
+    const input = document.createElement('input');
+    input.type = 'number'; input.step = 'any'; input.value = v;
+    input.setAttribute('aria-label', '卷積核 K[' + Math.floor(i / 3) + ',' + (i % 3) + ']');
+    input.addEventListener('input', () => {
+      state.kernel[i] = Number(input.value) || 0;
+      state.kernelPreset = 'custom';
+      const sel = document.getElementById('kernelPresetSelect');
+      if (sel) sel.value = 'custom';
+      withSource(processConvolution);
+    });
+    grid.appendChild(input);
+  });
+  panel.appendChild(grid);
+
+  const checkRow = document.createElement('label');
+  checkRow.className = 'check-row';
+  const check = document.createElement('input');
+  check.type = 'checkbox'; check.checked = state.normalizeKernel;
+  check.addEventListener('change', () => {
+    state.normalizeKernel = check.checked;
+    withSource(processConvolution);
+  });
+  checkRow.appendChild(check);
+  checkRow.appendChild(document.createTextNode('啟用自動正規化（權重總和除為 1，避免亮度過曝）'));
+  panel.appendChild(checkRow);
+
+  const metric = document.createElement('div');
+  metric.className = 'metric-box'; metric.id = 'psnrMetric';
+  metric.textContent = 'MSE／PSNR 將在處理後顯示。';
+  panel.appendChild(metric);
+}
+
+function buildModuleControls() {
+  els.colorModeSelect.addEventListener('change', () => {
+    state.colorMode = els.colorModeSelect.value;
+    withSource(processColorSpace);
+  });
+  buildConvControls();
+  els.faceScoreRange.addEventListener('input', () => {
+    state.faceScore = Number(els.faceScoreRange.value);
+    els.faceScoreValue.textContent = els.faceScoreRange.value;
+    if (state.faceHasResult) processFace(); // 已偵測過才即時重跑，模型不重載
+  });
+  els.faceDetectBtn.addEventListener('click', processFace);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   ['cvStatus', 'message', 'fileInput', 'sampleBtn', 'filterButtons', 'paramPanel',
-   'resetParamsBtn', 'downloadBtn', 'srcCanvas', 'resultCanvas',
-   'srcPlaceholder', 'resultPlaceholder', 'resultLabel'].forEach((id) => { els[id] = $(id); });
+   'resetParamsBtn', 'downloadBtn', 'srcCanvas', 'filterSrcCanvas', 'resultCanvas',
+   'srcPlaceholder', 'filterSrcPlaceholder', 'resultPlaceholder', 'resultLabel',
+   'colorModeSelect', 'colorInfo', 'colorGrid', 'convControls', 'convCanvas', 'convPlaceholder',
+   'faceScoreRange', 'faceScoreValue', 'faceDetectBtn', 'faceInfo', 'faceList',
+   'faceCanvas', 'facePlaceholder'].forEach((id) => { els[id] = $(id); });
 
   buildFilterButtons();
   buildParamPanel();
+  buildModuleControls();
 
   els.fileInput.addEventListener('change', (e) => {
     loadFromFile(e.target.files && e.target.files[0]);
@@ -330,7 +713,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const filter = FILTERS.find((f) => f.id === state.filterId);
     filter.params.forEach((p) => { state.params[filter.id][p.key] = p.value; });
     buildParamPanel();
-    processImage();
+    withSource(processFilter);
     showMessage('參數已重設為預設值。', 'ok');
   });
+
+  loadSample(); // 一開頁就載入範例圖，四個模組直接有結果可看
 });

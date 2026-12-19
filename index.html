@@ -4,66 +4,168 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>影像濾鏡工具箱 Image Filter Toolbox</title>
-  <meta name="description" content="在瀏覽器中用 OpenCV.js 即時體驗灰階、模糊、邊緣偵測、二值化、HSV 色彩分割等影像處理功能。">
+  <meta name="description" content="一頁整合影像濾鏡、色彩空間與直方圖、自訂卷積與 PSNR、AI 人臉偵測，在瀏覽器中用 OpenCV.js 即時體驗數位影像處理。">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="site-header">
     <div class="wrap">
       <h1>影像濾鏡工具箱</h1>
-      <p class="subtitle">Image Filter Toolbox — 上傳一張圖片，立刻在瀏覽器裡體驗 OpenCV.js 影像處理：灰階、模糊、邊緣偵測、二值化、HSV 色彩分割與亮度／對比調整。</p>
+      <p class="subtitle">Image Filter Toolbox — 一頁整合整學期所學：影像濾鏡、色彩空間與直方圖、自訂卷積與 PSNR、AI 人臉偵測。上傳一張圖片，四個模組共用同一張圖、結果全部在這一頁看完。所有運算都在瀏覽器裡完成，圖片不會上傳到伺服器。</p>
       <p id="cvStatus" class="status status-loading" role="status" aria-live="polite">OpenCV.js 載入中，請稍候…</p>
     </div>
   </header>
 
-  <main class="wrap layout">
-    <section class="panel controls" aria-label="操作區">
-      <h2>1. 選擇圖片</h2>
-      <div class="row">
-        <label class="btn btn-primary" for="fileInput">上傳圖片</label>
-        <input id="fileInput" type="file" accept="image/*" hidden>
-        <button id="sampleBtn" class="btn" type="button">使用範例圖</button>
+  <nav class="module-nav" aria-label="模組導覽">
+    <div class="wrap nav-row">
+      <a href="#step-image">選圖片</a>
+      <a href="#module-filters">濾鏡</a>
+      <a href="#module-colorspace">色彩空間</a>
+      <a href="#module-convolution">卷積</a>
+      <a href="#module-face">人臉</a>
+    </div>
+  </nav>
+
+  <main class="wrap page-flow">
+    <!-- 步驟 1：選圖片（四個模組共用） -->
+    <section id="step-image" class="panel module" aria-label="選擇圖片">
+      <div class="module-head">
+        <h2>步驟 1．選擇圖片</h2>
+        <span class="tag">四個模組共用同一張圖</span>
       </div>
-      <p class="hint">支援 JPG、PNG、WebP 等常見圖片格式；過大的圖片會自動縮放至長邊 1000px 以內，避免瀏覽器當掉。圖片只在本機瀏覽器處理，不會上傳到伺服器。</p>
-
-      <h2>2. 選擇濾鏡</h2>
-      <div id="filterButtons" class="filter-grid" role="group" aria-label="濾鏡選擇"></div>
-
-      <h2>3. 調整參數</h2>
-      <div id="paramPanel" class="param-panel"></div>
-      <div class="row">
-        <button id="resetParamsBtn" class="btn btn-ghost" type="button">重設參數</button>
-      </div>
-
-      <h2>4. 下載結果</h2>
-      <button id="downloadBtn" class="btn btn-primary" type="button">下載處理結果 PNG</button>
-
-      <p id="message" class="message" role="alert" aria-live="polite"></p>
-    </section>
-
-    <section class="panel preview" aria-label="預覽區">
-      <div class="canvas-box">
-        <h2>處理前</h2>
-        <div class="canvas-frame">
-          <canvas id="srcCanvas" width="640" height="480"></canvas>
-          <p id="srcPlaceholder" class="placeholder">尚未選擇圖片<br>請上傳圖片，或點「使用範例圖」</p>
+      <p class="module-desc">上傳自己的圖片，或先用範例圖試玩。換圖之後，下方每個模組的結果都會跟著更新（人臉偵測需重新點一次偵測）。</p>
+      <div class="step-grid">
+        <div>
+          <div class="row">
+            <label class="btn btn-primary" for="fileInput">上傳圖片</label>
+            <input id="fileInput" type="file" accept="image/*" hidden>
+            <button id="sampleBtn" class="btn" type="button">使用範例圖</button>
+          </div>
+          <p class="hint">支援 JPG、PNG、WebP 等常見圖片格式（上限 20MB）；過大的圖片會自動縮放至長邊 1000px 以內，避免瀏覽器當掉。圖片只在本機瀏覽器處理，不會上傳到伺服器。</p>
+          <p id="message" class="message" role="alert" aria-live="polite"></p>
+        </div>
+        <div class="canvas-box">
+          <h3>原圖預覽</h3>
+          <div class="canvas-frame">
+            <canvas id="srcCanvas" width="640" height="480"></canvas>
+            <p id="srcPlaceholder" class="placeholder">尚未選擇圖片<br>請上傳圖片，或點「使用範例圖」</p>
+          </div>
         </div>
       </div>
-      <div class="canvas-box">
-        <h2>處理後 <span id="resultLabel" class="result-label"></span></h2>
-        <div class="canvas-frame">
-          <canvas id="resultCanvas" width="640" height="480"></canvas>
-          <p id="resultPlaceholder" class="placeholder">處理結果會顯示在這裡</p>
+    </section>
+
+    <!-- 模組一：影像濾鏡 -->
+    <section id="module-filters" class="panel module" aria-label="模組一 影像濾鏡">
+      <div class="module-head">
+        <h2>模組一．影像濾鏡</h2>
+        <span class="tag">課程主題：空間濾波、邊緣偵測、色彩分割、對比強化</span>
+      </div>
+      <p class="module-desc">點一種濾鏡、拖滑桿調參數，右邊立刻看到處理結果，滿意可以下載 PNG。</p>
+      <div class="module-grid">
+        <div class="controls-col">
+          <h3>選擇濾鏡</h3>
+          <div id="filterButtons" class="filter-grid" role="group" aria-label="濾鏡選擇"></div>
+          <h3>調整參數</h3>
+          <div id="paramPanel" class="param-panel"></div>
+          <div class="row">
+            <button id="resetParamsBtn" class="btn btn-ghost" type="button">重設參數</button>
+            <button id="downloadBtn" class="btn btn-primary" type="button">下載處理結果 PNG</button>
+          </div>
+        </div>
+        <div class="preview preview-stack">
+          <div class="canvas-box">
+            <h3>處理前</h3>
+            <div class="canvas-frame">
+              <canvas id="filterSrcCanvas" width="640" height="480"></canvas>
+              <p id="filterSrcPlaceholder" class="placeholder">原圖會顯示在這裡</p>
+            </div>
+          </div>
+          <div class="canvas-box">
+            <h3>處理後 <span id="resultLabel" class="result-label"></span></h3>
+            <div class="canvas-frame">
+              <canvas id="resultCanvas" width="640" height="480"></canvas>
+              <p id="resultPlaceholder" class="placeholder">處理結果會顯示在這裡</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模組二：色彩空間與直方圖 -->
+    <section id="module-colorspace" class="panel module" aria-label="模組二 色彩空間與直方圖">
+      <div class="module-head">
+        <h2>模組二．色彩空間與直方圖</h2>
+        <span class="tag">課程主題：色彩空間、直方圖</span>
+      </div>
+      <p class="module-desc">把圖片拆成 RGB 或 YUV 三個分量，並畫出每個分量的直方圖（像素值分布），看懂一張圖的顏色與明暗組成。</p>
+      <div class="param param-inline">
+        <label for="colorModeSelect"><span>色彩空間模式</span></label>
+        <select id="colorModeSelect" aria-label="色彩空間模式">
+          <option value="rgb">RGB 獨立通道</option>
+          <option value="yuv">YUV 色彩空間</option>
+        </select>
+      </div>
+      <p id="colorInfo" class="hint">選好圖片後，這裡會顯示三分量影像與各自的直方圖。</p>
+      <div id="colorGrid" class="extra-grid"></div>
+    </section>
+
+    <!-- 模組三：自訂卷積與 PSNR -->
+    <section id="module-convolution" class="panel module" aria-label="模組三 自訂卷積與 PSNR">
+      <div class="module-head">
+        <h2>模組三．自訂卷積與 PSNR</h2>
+        <span class="tag">課程主題：卷積、空間濾波、影像品質評估</span>
+      </div>
+      <p class="module-desc">自己編輯 3×3 卷積核做空間濾波，並用 MSE／PSNR 衡量處理前後的差異——PSNR 越高，處理後與原圖越接近。</p>
+      <div class="module-grid">
+        <div class="controls-col">
+          <div id="convControls" class="param-panel"></div>
+        </div>
+        <div class="canvas-box">
+          <h3>卷積結果</h3>
+          <div class="canvas-frame">
+            <canvas id="convCanvas" width="640" height="480"></canvas>
+            <p id="convPlaceholder" class="placeholder">卷積結果會顯示在這裡</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模組四：AI 人臉偵測 -->
+    <section id="module-face" class="panel module" aria-label="模組四 AI 人臉偵測">
+      <div class="module-head">
+        <h2>模組四．AI 人臉偵測</h2>
+        <span class="tag">課程主題：臉部偵測、深度學習模型</span>
+      </div>
+      <p class="module-desc">用 OpenCV YuNet 深度學習模型偵測人臉，畫框並顯示置信度。第一次點偵測會載入模型（約 233KB），載入失敗不影響其他模組。</p>
+      <div class="module-grid">
+        <div class="controls-col">
+          <div class="param">
+            <label for="faceScoreRange"><span>置信度門檻（%）</span><span id="faceScoreValue" class="value">50</span></label>
+            <input id="faceScoreRange" type="range" min="30" max="90" step="5" value="50" aria-label="置信度門檻">
+          </div>
+          <div class="row">
+            <button id="faceDetectBtn" class="btn btn-primary" type="button">開始偵測人臉</button>
+          </div>
+          <p id="faceInfo" class="hint" role="status" aria-live="polite">選好圖片後，點「開始偵測人臉」。換圖之後需要重新偵測。</p>
+          <ul id="faceList" class="face-list"></ul>
+        </div>
+        <div class="canvas-box">
+          <h3>偵測結果</h3>
+          <div class="canvas-frame">
+            <canvas id="faceCanvas" width="640" height="480"></canvas>
+            <p id="facePlaceholder" class="placeholder">偵測結果會顯示在這裡</p>
+          </div>
         </div>
       </div>
     </section>
   </main>
 
   <footer class="wrap footer">
-    <p>影像處理課程期末作業 · 使用 HTML / CSS / JavaScript + OpenCV.js（WebAssembly）· 所有運算皆在使用者瀏覽器中完成</p>
+    <p>數位影像處理課程期末作業 · 黃林浩（C113151106）· 使用 HTML / CSS / JavaScript + OpenCV.js（WebAssembly），所有運算皆在使用者瀏覽器中完成</p>
+    <p>原始碼：<a href="https://github.com/LittleWolf-hlh/image-filter-toolbox" target="_blank" rel="noopener">github.com/LittleWolf-hlh/image-filter-toolbox</a> · 人臉模型 YuNet 來源：Hugging Face <code>opencv/face_detection_yunet</code></p>
   </footer>
 
-  <script src="app.js?v=20261214-2"></script>
+  <script src="app.js?v=20261219-2"></script>
   <script async src="https://docs.opencv.org/4.x/opencv.js" onload="onOpenCvScriptLoaded()" onerror="onOpenCvScriptError()"></script>
 </body>
 </html>
