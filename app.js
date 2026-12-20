@@ -264,7 +264,7 @@ function processFilter(src) {
   let dst = null;
   try {
     dst = applyFilter(src, state.filterId, state.params[state.filterId]);
-    cv.imshow(els.convCanvas, dst);
+    cv.imshow(els.resultCanvas, dst);
     els.convPlaceholder.classList.add('hidden');
     els.resultPlaceholder.classList.add('hidden');
     els.resultLabel.textContent = '— ' + filter.name;
@@ -469,7 +469,7 @@ function processConvolution(src) {
     }
     kernel = cv.matFromArray(3, 3, cv.CV_32F, values);
     cv.filter2D(rgb, dst, -1, kernel);
-    cv.imshow(els.resultCanvas, dst);
+    cv.imshow(els.convCanvas, dst);
     // MSE / PSNR（與期中程式相同公式）
     const a = rgb.data, b = dst.data;
     let se = 0;
