@@ -48,6 +48,9 @@ const state = {
   faceScore: 50,
   faceModelState: 'idle', // idle | loading | ready | error
   faceHasResult: false,
+  faceBoxes: [],        // 最近一次偵測到的人臉框 {x,y,w,h}，馬賽克用
+  mosaicBlock: 20,      // 馬賽克格子大小（px）
+  mosaicHasResult: false,
   processToken: 0,
 };
 FILTERS.forEach((f) => {
@@ -520,16 +523,97 @@ function ensureFaceModel() {
   return faceModelPromise;
 }
 
+function clearMosaic() {
+  state.mosaicHasResult = false;
+  if (els.mosaicDownloadBtn) els.mosaicDownloadBtn.disabled = true;
+  if (els.mosaicPlaceholder) els.mosaicPlaceholder.classList.remove('hidden');
+  if (els.mosaicCanvas) {
+    const ctx = els.mosaicCanvas.getContext('2d');
+    ctx.clearRect(0, 0, els.mosaicCanvas.width, els.mosaicCanvas.height);
+  }
+}
+
 function invalidateFace() {
   state.faceHasResult = false;
+  state.faceBoxes = [];
   state.processToken++;
   if (els.faceList) els.faceList.innerHTML = '';
   if (els.faceInfo) els.faceInfo.textContent = '圖片已更換，請點「開始偵測人臉」重新偵測。';
+  if (els.mosaicBtn) els.mosaicBtn.disabled = true;
+  clearMosaic();
   if (els.facePlaceholder) els.facePlaceholder.classList.remove('hidden');
   if (els.faceCanvas) {
     const ctx = els.faceCanvas.getContext('2d');
     ctx.clearRect(0, 0, els.faceCanvas.width, els.faceCanvas.height);
   }
+}
+
+/* 一鍵馬賽克：把每張臉的區域縮小再用最近鄰放大，變成一格一格的像素塊。
+   用原圖（srcCanvas）重新處理，不會把偵測的綠框一起遮進去。 */
+function applyMosaic() {
+  if (!state.faceBoxes.length) {
+    showMessage('還沒偵測到人臉，請先點「開始偵測人臉」。', 'error');
+    return;
+  }
+  if (!state.cvReady || !state.hasImage) return;
+  let src = null;
+  const rgb = new cv.Mat();
+  try {
+    src = cv.imread(els.srcCanvas);
+    cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB);
+    state.faceBoxes.forEach((b) => {
+      const x = Math.max(0, Math.min(b.x, rgb.cols - 1));
+      const y = Math.max(0, Math.min(b.y, rgb.rows - 1));
+      const w = Math.max(1, Math.min(b.w, rgb.cols - x));
+      const h = Math.max(1, Math.min(b.h, rgb.rows - y));
+      const roi = rgb.roi(new cv.Rect(x, y, w, h));
+      const small = new cv.Mat();
+      const big = new cv.Mat();
+      try {
+        const sw = Math.max(1, Math.round(w / state.mosaicBlock));
+        const sh = Math.max(1, Math.round(h / state.mosaicBlock));
+        cv.resize(roi, small, new cv.Size(sw, sh), 0, 0, cv.INTER_AREA);
+        cv.resize(small, big, new cv.Size(w, h), 0, 0, cv.INTER_NEAREST);
+        big.copyTo(roi);
+      } finally {
+        roi.delete(); small.delete(); big.delete();
+      }
+    });
+    cv.imshow(els.mosaicCanvas, rgb);
+    els.mosaicPlaceholder.classList.add('hidden');
+    state.mosaicHasResult = true;
+    els.mosaicDownloadBtn.disabled = false;
+    els.faceInfo.textContent = '已幫 ' + state.faceBoxes.length +
+      ' 張人臉打上馬賽克（格子 ' + state.mosaicBlock + 'px），可以下載 PNG。';
+  } catch (err) {
+    console.error(err);
+    showMessage('馬賽克處理失敗：' + err.message, 'error');
+  } finally {
+    rgb.delete();
+    if (src) src.delete();
+  }
+}
+
+function downloadMosaic() {
+  if (!state.mosaicHasResult) {
+    showMessage('還沒有馬賽克結果，請先偵測人臉再點「一鍵馬賽克」。', 'error');
+    return;
+  }
+  els.mosaicCanvas.toBlob((blob) => {
+    if (!blob) {
+      showMessage('下載失敗，請再試一次。', 'error');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'face-mosaic.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showMessage('已下載馬賽克 PNG。', 'ok');
+  }, 'image/png');
 }
 
 async function processFace() {
@@ -555,6 +639,9 @@ async function processFace() {
       if (token !== state.processToken) return;
       cv.imshow(els.faceCanvas, rgb);
       els.facePlaceholder.classList.add('hidden');
+      state.faceBoxes = [];
+      els.mosaicBtn.disabled = true;
+      clearMosaic();
       els.faceInfo.textContent = '模型載入失敗：' + err.message + '。其他模組不受影響，可繼續使用。';
       showMessage('人臉偵測模型載入失敗，其他模組仍可正常使用。', 'error');
       return;
@@ -570,6 +657,7 @@ async function processFace() {
       detector.detect(bgr, faces);
       const thickness = Math.max(2, Math.round(rgb.cols / 200));
       const results = [];
+      const boxes = [];
       for (let i = 0; i < faces.rows; i++) {
         const f = faces.data32F.slice(i * 15, i * 15 + 15);
         const x = Math.max(0, Math.round(f[0])), y = Math.max(0, Math.round(f[1]));
@@ -580,14 +668,18 @@ async function processFace() {
         cv.putText(rgb, 'Face #' + (i + 1) + ': ' + (conf * 100).toFixed(1) + '%',
           new cv.Point(x, Math.max(y - 8, 18)), cv.FONT_HERSHEY_SIMPLEX, Math.max(0.5, rgb.cols / 600),
           new cv.Scalar(0, 255, 0, 255), 2);
+        boxes.push({ x: x, y: y, w: w, h: h });
         results.push('人臉 #' + (i + 1) + '：置信度 ' + (conf * 100).toFixed(1) +
           '%，邊界框 (x, y, w, h) = (' + x + ', ' + y + ', ' + w + ', ' + h + ')');
       }
       cv.imshow(els.faceCanvas, rgb);
       els.facePlaceholder.classList.add('hidden');
       state.faceHasResult = true;
+      state.faceBoxes = boxes;
+      clearMosaic(); // 重新偵測後，舊馬賽克結果作廢
+      els.mosaicBtn.disabled = boxes.length === 0;
       els.faceInfo.textContent = faces.rows > 0
-        ? '偵測到 ' + faces.rows + ' 張人臉。'
+        ? '偵測到 ' + faces.rows + ' 張人臉，要遮臉就點「一鍵馬賽克」。'
         : '未偵測到人臉，可調低置信度門檻再試。';
       els.faceList.innerHTML = '';
       results.forEach((t) => {
@@ -689,6 +781,13 @@ function buildModuleControls() {
     if (state.faceHasResult) processFace(); // 已偵測過才即時重跑，模型不重載
   });
   els.faceDetectBtn.addEventListener('click', processFace);
+  els.mosaicRange.addEventListener('input', () => {
+    state.mosaicBlock = Number(els.mosaicRange.value);
+    els.mosaicValue.textContent = els.mosaicRange.value;
+    if (state.mosaicHasResult) applyMosaic(); // 已打過馬賽克就即時換強度
+  });
+  els.mosaicBtn.addEventListener('click', applyMosaic);
+  els.mosaicDownloadBtn.addEventListener('click', downloadMosaic);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -697,7 +796,8 @@ document.addEventListener('DOMContentLoaded', () => {
    'srcPlaceholder', 'filterSrcPlaceholder', 'resultPlaceholder', 'resultLabel',
    'colorModeSelect', 'colorInfo', 'colorGrid', 'convControls', 'convCanvas', 'convPlaceholder',
    'faceScoreRange', 'faceScoreValue', 'faceDetectBtn', 'faceInfo', 'faceList',
-   'faceCanvas', 'facePlaceholder'].forEach((id) => { els[id] = $(id); });
+   'faceCanvas', 'facePlaceholder', 'mosaicRange', 'mosaicValue', 'mosaicBtn',
+   'mosaicDownloadBtn', 'mosaicCanvas', 'mosaicPlaceholder'].forEach((id) => { els[id] = $(id); });
 
   buildFilterButtons();
   buildParamPanel();

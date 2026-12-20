@@ -4,14 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>影像濾鏡工具箱 Image Filter Toolbox</title>
-  <meta name="description" content="一頁整合影像濾鏡、色彩空間與直方圖、自訂卷積與 PSNR、AI 人臉偵測，在瀏覽器中用 OpenCV.js 即時體驗數位影像處理。">
+  <meta name="description" content="照片不用上傳，開網頁就能修圖、看色彩組成、檢查畫質、找人臉和打馬賽克，全部在自己的瀏覽器裡處理。">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="site-header">
     <div class="wrap">
       <h1>影像濾鏡工具箱</h1>
-      <p class="subtitle">Image Filter Toolbox — 一頁整合整學期所學：影像濾鏡、色彩空間與直方圖、自訂卷積與 PSNR、AI 人臉偵測。上傳一張圖片，四個模組共用同一張圖、結果全部在這一頁看完。所有運算都在瀏覽器裡完成，圖片不會上傳到伺服器。</p>
+      <p class="subtitle">Image Filter Toolbox — 照片不用上傳，開網頁就能修圖、檢查、遮臉。選一張圖，修圖效果、色彩組成、畫質變化、人臉位置全部在這一頁看完，處理都在自己的瀏覽器裡完成。</p>
       <p id="cvStatus" class="status status-loading" role="status" aria-live="polite">OpenCV.js 載入中，請稍候…</p>
     </div>
   </header>
@@ -97,7 +97,7 @@
         <h2>模組二．色彩空間與直方圖</h2>
         <span class="tag">課程主題：色彩空間、直方圖</span>
       </div>
-      <p class="module-desc">把圖片拆成 RGB 或 YUV 三個分量，並畫出每個分量的直方圖（像素值分布），看懂一張圖的顏色與明暗組成。</p>
+      <p class="module-desc">想知道一張照片顏色偏哪邊、明暗分布怎樣，看這裡就好。RGB／YUV 可以切換，每個分量都有直方圖。</p>
       <div class="param param-inline">
         <label for="colorModeSelect"><span>色彩空間模式</span></label>
         <select id="colorModeSelect" aria-label="色彩空間模式">
@@ -115,7 +115,7 @@
         <h2>模組三．自訂卷積與 PSNR</h2>
         <span class="tag">課程主題：卷積、空間濾波、影像品質評估</span>
       </div>
-      <p class="module-desc">自己編輯 3×3 卷積核做空間濾波，並用 MSE／PSNR 衡量處理前後的差異——PSNR 越高，處理後與原圖越接近。</p>
+      <p class="module-desc">自己調 3×3 卷積核試效果，修完怕畫質變差？MSE／PSNR 直接給你一個分數看，PSNR 越高越接近原圖。</p>
       <div class="module-grid">
         <div class="controls-col">
           <div id="convControls" class="param-panel"></div>
@@ -133,10 +133,10 @@
     <!-- 模組四：AI 人臉偵測 -->
     <section id="module-face" class="panel module" aria-label="模組四 AI 人臉偵測">
       <div class="module-head">
-        <h2>模組四．AI 人臉偵測</h2>
+        <h2>模組四．AI 人臉偵測與馬賽克</h2>
         <span class="tag">課程主題：臉部偵測、深度學習模型</span>
       </div>
-      <p class="module-desc">用 OpenCV YuNet 深度學習模型偵測人臉，畫框並顯示置信度。第一次點偵測會載入模型（約 233KB），載入失敗不影響其他模組。</p>
+      <p class="module-desc">照片要po之前，先讓它幫你找臉，要遮的直接一鍵馬賽克。第一次點偵測會載入 YuNet 模型（約 233KB），載入失敗不影響其他模組。</p>
       <div class="module-grid">
         <div class="controls-col">
           <div class="param">
@@ -146,14 +146,31 @@
           <div class="row">
             <button id="faceDetectBtn" class="btn btn-primary" type="button">開始偵測人臉</button>
           </div>
+          <div class="param">
+            <label for="mosaicRange"><span>馬賽克格子大小（px）</span><span id="mosaicValue" class="value">20</span></label>
+            <input id="mosaicRange" type="range" min="8" max="48" step="2" value="20" aria-label="馬賽克格子大小">
+          </div>
+          <div class="row">
+            <button id="mosaicBtn" class="btn btn-primary" type="button" disabled>一鍵馬賽克</button>
+            <button id="mosaicDownloadBtn" class="btn" type="button" disabled>下載馬賽克 PNG</button>
+          </div>
           <p id="faceInfo" class="hint" role="status" aria-live="polite">選好圖片後，點「開始偵測人臉」。換圖之後需要重新偵測。</p>
           <ul id="faceList" class="face-list"></ul>
         </div>
-        <div class="canvas-box">
-          <h3>偵測結果</h3>
-          <div class="canvas-frame">
-            <canvas id="faceCanvas" width="640" height="480"></canvas>
-            <p id="facePlaceholder" class="placeholder">偵測結果會顯示在這裡</p>
+        <div class="preview preview-stack">
+          <div class="canvas-box">
+            <h3>偵測結果</h3>
+            <div class="canvas-frame">
+              <canvas id="faceCanvas" width="640" height="480"></canvas>
+              <p id="facePlaceholder" class="placeholder">偵測結果會顯示在這裡</p>
+            </div>
+          </div>
+          <div class="canvas-box">
+            <h3>馬賽克結果</h3>
+            <div class="canvas-frame">
+              <canvas id="mosaicCanvas" width="640" height="480"></canvas>
+              <p id="mosaicPlaceholder" class="placeholder">偵測到人臉後，點「一鍵馬賽克」</p>
+            </div>
           </div>
         </div>
       </div>
@@ -165,7 +182,7 @@
     <p>原始碼：<a href="https://github.com/LittleWolf-hlh/image-filter-toolbox" target="_blank" rel="noopener">github.com/LittleWolf-hlh/image-filter-toolbox</a> · 人臉模型 YuNet 來源：Hugging Face <code>opencv/face_detection_yunet</code></p>
   </footer>
 
-  <script src="app.js?v=20261220-1"></script>
+  <script src="app.js?v=20261220-2"></script>
   <script async src="https://docs.opencv.org/4.x/opencv.js" onload="onOpenCvScriptLoaded()" onerror="onOpenCvScriptError()"></script>
 </body>
 </html>
